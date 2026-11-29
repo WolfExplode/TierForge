@@ -49,7 +49,12 @@ header{display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:va
   border:0;background:transparent;color:var(--dim);font-size:22px;line-height:22px}
 #btnClearSearch:hover{background:var(--line);color:var(--fg)}
 #btnClearSearch[hidden]{display:none}
-#qcount{min-width:70px;font-variant-numeric:tabular-nums}
+#excludeFilter{display:flex;align-items:stretch;gap:6px;flex:0 1 266px;min-width:160px}
+#btnExclude{flex:none;min-width:34px;height:auto}
+#btnExclude[aria-pressed="true"]{color:var(--accent)}
+#excludeWords{width:100%;min-width:0}
+#qcount{font-variant-numeric:tabular-nums;white-space:nowrap}
+#qcount:empty{display:none}
 #stat{flex:none;text-align:right;font-variant-numeric:tabular-nums}
 #subboardTabs{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:150px;overflow-x:auto;
   scrollbar-width:thin;padding:1px 0}
@@ -205,6 +210,7 @@ body.collab-readonly .draw-toolbar{pointer-events:none;opacity:.55}
 .item.missing-image{display:flex;align-items:center;justify-content:center;background:
   linear-gradient(135deg,#252b36 25%,#202630 25%,#202630 50%,#252b36 50%,#252b36 75%,#202630 75%);
   background-size:18px 18px}
+.item[hidden]{display:none}
 .missing-image-mark{display:grid;place-items:center;width:34px;height:34px;border:2px dashed #8b949e;
   border-radius:8px;color:#8b949e;font-size:22px;font-weight:800}
 .remote-selection{position:absolute;z-index:34;inset:var(--remote-inset,0);border:2px solid var(--remote-color);
@@ -282,6 +288,10 @@ body.lab-show .cap .meta,body.lab-hover .cap .meta{display:none}
 #insp img{width:100%;max-height:200px;object-fit:contain;background:#000;border-radius:6px}
 #insp label{font-size:12px;color:var(--dim);display:block;margin-top:4px}
 #insp input,#insp textarea{width:100%}
+#insp .note-controls{justify-content:space-between;margin-top:4px}
+#insp .note-controls label{margin:0}
+#i-share-notes{font-size:12px;padding:4px 8px}
+#i-share-notes[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 .image-url-field{position:relative}
 #image-suggestion{display:flex;flex-direction:column;gap:4px;margin-top:4px;padding:4px;
   background:var(--panel2);border:1px solid var(--accent);border-radius:6px}
@@ -415,6 +425,7 @@ body.custom-cursor,body.custom-cursor *{cursor:none!important}
    a saved title width push the right side of the toolbar off screen. */
 @media(max-width:900px){
   #stat{display:none}
+  header>.row:nth-child(2){flex-wrap:wrap}
   #searchbox{width:auto;min-width:220px;flex:1 1 352px}
 }
 @media(max-width:700px){
@@ -428,6 +439,6 @@ body.custom-cursor,body.custom-cursor *{cursor:none!important}
   header>.row:first-child{flex-wrap:wrap}
   #title{flex:1 1 220px}
   #subboardTabs{order:2;flex:1 1 100%;min-width:0}
-  header>.row:nth-child(2){flex-wrap:wrap}
   #searchbox{min-width:180px}
+  #excludeFilter{flex:1 1 230px}
 }

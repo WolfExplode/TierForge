@@ -302,7 +302,7 @@ window.collaboration=(()=>{
     const button=$('#coopStart'); button.disabled=true; setError('');
     try{
       storeActiveSubBoard();
-      const prepared=sharedBoard(S);
+      const prepared=sharedBoard(boardWithSharedNotes());
       const result=await request('/api/sessions',{board:prepared.board,name:$('#coopName').value});
       if(prepared.removed)toast(`${prepared.removed} local image reference${prepared.removed===1?'':'s'} replaced with placeholders`);
       beginConnection(result.code,result);
