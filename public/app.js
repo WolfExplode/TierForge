@@ -1793,7 +1793,7 @@ $('#imageFolderInput').onchange=async e=>{
    back to localStorage so the app remains useful without server-side state. */
 const AUTOSAVE='_autosave';
 const BROWSER_BOARD_PREFIX='tierforge:board:';
-let saveTimer=null, warnedNoStorage=false;
+let saveTimer=null, warnedNoStorage=false, pendingFileSave=Promise.resolve();
 const hasBrowserStorage=(()=>{
   try{ const key=BROWSER_BOARD_PREFIX+'__probe'; localStorage.setItem(key,'1');
     localStorage.removeItem(key); return true; }
@@ -1802,9 +1802,14 @@ const hasBrowserStorage=(()=>{
 function browserBoardKey(name){ return BROWSER_BOARD_PREFIX+encodeURIComponent(name); }
 async function storeBoard(name,board){
   if(helperBase){
-    try{ return (await fetch(helperBase+'/boards/'+encodeURIComponent(name),{
-      method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(board)})).ok; }
-    catch(e){ return false; }
+    const url=helperBase+'/boards/'+encodeURIComponent(name);
+    const body=JSON.stringify(board);
+    const save=pendingFileSave.then(async()=>{
+      try{ return (await fetch(url,{method:'PUT',headers:{'content-type':'application/json'},body})).ok; }
+      catch(e){ return false; }
+    });
+    pendingFileSave=save;
+    return save;
   }
   if(!hasBrowserStorage)return false;
   try{ localStorage.setItem(browserBoardKey(name),JSON.stringify({mtime:Date.now(),board})); return true; }
@@ -1859,12 +1864,18 @@ async function renameStoredBoard(oldName,newName){
   if(!await storeBoard(newName,board))throw new Error('Could not save the renamed board');
   localStorage.removeItem(browserBoardKey(oldName)); return newName;
 }
-function persist(){
+function persist(immediate=false){
   ensureSubBoards();
   storeActiveSubBoard();
   if(window.collaboration?.handlePersist?.())return;
   clearTimeout(saveTimer);
-  saveTimer=setTimeout(async()=>{ if(!await storeBoard(AUTOSAVE,boardWithSharedNotes()))warnNoStorage(); },400);
+  const save=async()=>{
+    const ok=await storeBoard(AUTOSAVE,boardWithSharedNotes());
+    if(!ok)warnNoStorage();
+    return ok;
+  };
+  if(immediate)return save();
+  saveTimer=setTimeout(save,400);
 }
 function warnNoStorage(){ if(warnedNoStorage)return; warnedNoStorage=true;
   toast('Could not save—browser storage may be disabled or full.'); }
@@ -1882,6 +1893,84 @@ async function saveBoard(name){
   storeActiveSubBoard();
   return storeBoard(name,boardWithSharedNotes());
 }
+
+/* ============================ RANKING API ============================ */
+let rankingState='', rankingRevision='';
+function getRankingBoard(){
+  if(!S?.subBoards?.length)throw new Error('Wait for TierForge to load the board.');
+  const board={
+    title:S.title,
+    activeSubBoardId:S.activeSubBoardId,
+    tiers:S.tiers.map(({id,label})=>({id,label})),
+    items:Object.values(S.items).map(({id,name,tags})=>({id,name,tags:tags||[]})),
+    subBoards:S.subBoards.map(({id,name,layout})=>({
+      id,name,layout:id===S.activeSubBoardId?layoutFromState():layout,
+    })),
+  };
+  const state=JSON.stringify(board);
+  if(state!==rankingState){ rankingState=state; rankingRevision=uid(); }
+  return {revision:rankingRevision,...JSON.parse(state)};
+}
+
+async function applyRankings({revision,rankings,saveNamed=false}={}){
+  if(window.collaboration?.isActive?.())throw new Error('Leave co-op before applying rankings.');
+  const board=getRankingBoard();
+  if(revision!==board.revision)throw new Error('The board changed. Read it again before applying rankings.');
+  if(!Array.isArray(rankings)||rankings.length===0)throw new Error('Provide at least one sub-board ranking.');
+  if(typeof saveNamed!=='boolean')throw new Error('saveNamed must be a boolean.');
+  const name=saveNamed?(S.title||'Board'):null;
+  if(name===AUTOSAVE)throw new Error('The name "_autosave" is reserved.');
+  const subBoards=new Map(board.subBoards.map(sub=>[sub.id,sub]));
+  const tierIds=new Set(board.tiers.map(t=>t.id));
+  const itemIds=board.items.map(item=>item.id);
+  const updates=new Map();
+  for(const {subBoardId,tiers} of rankings){
+    const sub=subBoards.get(subBoardId);
+    if(!sub)throw new Error(`Unknown sub-board ID: ${subBoardId}`);
+    if(updates.has(subBoardId))throw new Error(`Duplicate sub-board ID: ${subBoardId}`);
+    if(!tiers||typeof tiers!=='object'||Array.isArray(tiers))throw new Error('Provide tiers keyed by tier ID.');
+    const ranked=new Set();
+    for(const [tierId,ids] of Object.entries(tiers)){
+      if(!tierIds.has(tierId))throw new Error(`Unknown tier ID: ${tierId}`);
+      if(!Array.isArray(ids))throw new Error(`Provide an item ID array for tier ${tierId}.`);
+      for(const id of ids){
+        if(typeof id!=='string'||!Object.hasOwn(S.items,id))throw new Error(`Unknown item ID: ${id}`);
+        if(ranked.has(id))throw new Error(`Duplicate item ID in ${sub.name}: ${id}`);
+        ranked.add(id);
+      }
+    }
+    const previous=sub.layout;
+    const unranked=new Set([...previous.pool,...previous.tiers.flatMap(t=>t.items),...itemIds]);
+    const pool=[...unranked].filter(id=>Object.hasOwn(S.items,id)&&!ranked.has(id));
+    updates.set(subBoardId,{tiers:board.tiers.map(({id})=>({
+      id,items:Object.hasOwn(tiers,id)?[...tiers[id]]:[],
+    })),pool});
+  }
+
+  if([...updates].some(([id,layout])=>JSON.stringify(layout)!==JSON.stringify(subBoards.get(id).layout))){
+    snapshot();
+    for(const sub of S.subBoards){
+      if(updates.has(sub.id))sub.layout=updates.get(sub.id);
+    }
+    applySubBoardLayout(activeSubBoard().layout);
+    render();
+  }
+  const autosave=persist(true);
+  const namedSave=name?saveBoard(name):null;
+  const [autosaved,namedSaved]=await Promise.all([autosave,namedSave]);
+  if(!autosaved||name&&!namedSaved){
+    const failed=[!autosaved&&'autosave',name&&!namedSaved&&'named save'].filter(Boolean);
+    throw new Error(`The rankings were applied, but saving failed: ${failed.join(', ')}.`);
+  }
+  return {
+    savedName:name,
+    subBoards:[...updates].map(([id,layout])=>({
+      id,ranked:layout.tiers.reduce((count,tier)=>count+tier.items.length,0),unranked:layout.pool.length,
+    })),
+  };
+}
+window.TierForge=Object.freeze({getBoard:getRankingBoard,applyRankings});
+
 /* Browser history for whole-board switches, so back/forward (and mouse side buttons)
    move between previously opened boards. Each entry remembers the board as it was
    left, including unsaved edits; after a reload it falls back to the saved board. */

@@ -42,6 +42,35 @@ source URL. Adding those files back to TierForge restores those fields automatic
 
 Search terms are combined with AND. Filters include `tag:starter`, `tier:A`, `note:vulnerable`, `-word`, and quoted phrases.
 
+## Build rankings with an agent
+
+Open the board you want to rank. From DevTools or a browser automation tool's script evaluator,
+call `window.TierForge.getBoard()` to read the current board, its item and tier IDs, and each
+sub-board's placements. Match your source data to the items, then use those IDs to submit the
+complete ranking for each sub-board you want to update.
+
+```js
+const board = window.TierForge.getBoard();
+const act2 = board.subBoards.find(sub => sub.name === 'Act 2');
+const bigBang = board.items.find(item => item.name.replace(/\s/g, '').toLowerCase() === 'bigbang');
+
+// Example that ranks Big Bang first in the top tier and leaves the rest in the pool.
+await window.TierForge.applyRankings({
+  revision: board.revision,
+  rankings: [{ subBoardId: act2.id, tiers: { [board.tiers[0].id]: [bigBang.id] } }],
+});
+```
+
+List item IDs in display order within each tier. Omitted tiers in a submitted sub-board are
+cleared and omitted items go to its unranked pool. Other sub-boards are preserved. Submit
+multiple entries in `rankings` to update them in one edit. The app validates the whole batch
+before changing the board, and **Ctrl+Z** undoes it in one step. If the board changed after
+you read it, fetch a fresh revision and rebuild your rankings.
+
+The call waits for autosave and returns ranked and unranked counts by sub-board. Pass
+`saveNamed: true` to also write the named board under its current title, as **Ctrl+S** does.
+The ranking API runs on the open page in hosted and local mode. Apply rankings outside co-op.
+
 ## Deploy
 
 TierForge uses Cloudflare Workers Static Assets:
